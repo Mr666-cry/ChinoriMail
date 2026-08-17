@@ -51,3 +51,27 @@ Stage Summary:
 - Developer role badge has animated glow effect
 - All lint errors fixed
 - Server running on port 3000, HTTP 200 confirmed
+
+---
+Task ID: fix-admin-register
+Agent: Main
+Task: Fix /admin 404 and add web registration
+
+Work Log:
+- Extracted AppContent from page.tsx into shared AppShell component
+- Created /admin route (src/app/admin/page.tsx) that uses AppShell
+- AppShell detects /admin pathname and shows admin-login view
+- Added /api/register API route with Firebase backend
+- Updated LoginPage with Masuk/Daftar tab switcher
+- Register form: username (min 3 chars, lowercase), password (min 4), confirm password
+- On register success, auto-fills login and switches to Masuk tab
+- Warning message about saving login credentials
+- Telegram bot option still available on login tab
+- Removed test user from Firebase
+- All routes verified: / = 200, /admin = 200, /api/register = success
+
+Stage Summary:
+- /admin no longer 404 - returns proper admin login page
+- Users can now register directly on the web (no Telegram required)
+- Register API validates username format, password length, and duplicate check
+- Lint passes clean
