@@ -1,28 +1,25 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Activity, Users, Mail, Server, TrendingUp, AlertCircle, CheckCircle2, Skull } from 'lucide-react';
-import { ref, onValue, get } from 'firebase/database';
+import { Users, Server, Mail, CheckCircle2, AlertTriangle, Skull, TrendingUp } from 'lucide-react';
+import { ref, onValue } from 'firebase/database';
 import { db } from '@/lib/firebase';
-import { useAppStore, type EmailLog, type WebsiteMode, type UserData } from '@/lib/store';
+import { useAppStore, t, type EmailLog, type WebsiteMode, type Language } from '@/lib/store';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { format, subDays, startOfDay } from 'date-fns';
-import { id as idLocale } from 'date-fns/locale/id';
 
-const COLORS = ['#8b5cf6', '#a78bfa', '#c4b5fd', '#6d28d9', '#5b21b6', '#7c3aed'];
+const PIE_COLORS = ['#8b5cf6', '#a78bfa'];
 
 export default function AdminDashboard() {
+  const lang = useAppStore((s) => s.user?.language || 'id');
   const [logs, setLogs] = useState<EmailLog[]>([]);
   const [totalUsers, setTotalUsers] = useState(0);
   const [globalSenderCount, setGlobalSenderCount] = useState(0);
   const [websiteMode, setWebsiteMode] = useState<WebsiteMode>('normal');
 
-  // Fetch logs
-  useEffect(() => {
-    const logRef = ref(db, 'emailLogs');
-    const unsub = onValue(logRef, (snap) => {
+  const fetchLogs = useCallback(() => {
+    const unsub = onValue(ref(db, 'emailLogs'), (snap) => {
       if (snap.exists()) {
         const data = snap.val();
         const list: EmailLog[] = [];
@@ -30,12 +27,15 @@ export default function AdminDashboard() {
           list.push(val as EmailLog);
         });
         setLogs(list);
+      } else {
+        setLogs([]);
       }
     });
     return () => unsub();
   }, []);
 
-  // Fetch users count
+  useEffect(() => { return fetchLogs(); }, [fetchLogs]);
+
   useEffect(() => {
     const unsub = onValue(ref(db, 'users'), (snap) => {
       setTotalUsers(snap.exists() ? Object.keys(snap.val()).length : 0);
@@ -43,7 +43,6 @@ export default function AdminDashboard() {
     return () => unsub();
   }, []);
 
-  // Fetch global senders count
   useEffect(() => {
     const unsub = onValue(ref(db, 'globalSenders'), (snap) => {
       setGlobalSenderCount(snap.exists() ? Object.keys(snap.val()).length : 0);
@@ -51,7 +50,6 @@ export default function AdminDashboard() {
     return () => unsub();
   }, []);
 
-  // Fetch website mode
   useEffect(() => {
     const unsub = onValue(ref(db, 'websiteStatus/mode'), (snap) => {
       setWebsiteMode((snap.val() as WebsiteMode) || 'normal');
@@ -59,49 +57,49 @@ export default function AdminDashboard() {
     return () => unsub();
   }, []);
 
-  // Line chart data - last 7 days
   const lineData = Array.from({ length: 7 }, (_, i) => {
     const day = subDays(new Date(), 6 - i);
     const dayStart = startOfDay(day).getTime();
     const dayEnd = dayStart + 86400000;
-    const dayLogs = logs.filter(l => l.timestamp >= dayStart && l.timestamp < dayEnd);
+    const dayLogs = logs.filter((l) => l.timestamp >= dayStart && l.timestamp < dayEnd);
     return {
-      name: format(day, 'dd/MM', { locale: idLocale }),
-      kirim: dayLogs.reduce((a, l) => a + (l.count * (l.totalSent || l.count)), 0),
-      sesi: dayLogs.length,
+      name: format(day, 'dd/MM'),
+      emails: dayLogs.reduce((a, l) => a + (l.count * (l.totalSent || l.count)), 0),
+      sessions: dayLogs.length,
     };
   });
 
-  // Pie chart - sender type usage
-  const globalCount = logs.filter(l => l.senderType === 'global').length;
-  const personalCount = logs.filter(l => l.senderType === 'personal').length;
+  const globalCount = logs.filter((l) => l.senderType === 'global').length;
+  const personalCount = logs.filter((l) => l.senderType === 'personal').length;
   const pieData = [
-    { name: 'Global Sender', value: globalCount || 1 },
-    { name: 'Sender Mandiri', value: personalCount || 0 },
+    { name: t(lang, 'globalSender'), value: globalCount || 0.5 },
+    { name: t(lang, 'personalSender'), value: personalCount || 0.5 },
   ];
 
-  const statusConfig = {
-    normal: { label: 'Normal', icon: CheckCircle2, color: 'text-green-500', bg: 'bg-green-500/10' },
-    maintenance: { label: 'Maintenance', icon: AlertCircle, color: 'text-yellow-500', bg: 'bg-yellow-500/10' },
-    down: { label: 'Down/Mati', icon: Skull, color: 'text-red-500', bg: 'bg-red-500/10' },
+  const statusConfig: Record<string, { icon: typeof CheckCircle2; color: string; bg: string }> = {
+    normal: { icon: CheckCircle2, color: 'text-green-500', bg: 'bg-green-500/10' },
+    maintenance: { icon: AlertTriangle, color: 'text-yellow-500', bg: 'bg-yellow-500/10' },
+    down: { icon: Skull, color: 'text-red-500', bg: 'bg-red-500/10' },
   };
-  const status = statusConfig[websiteMode];
-  const StatusIcon = status.icon;
+  const st = statusConfig[websiteMode] || statusConfig.normal;
+  const StatusIcon = st.icon;
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Dashboard Admin</h1>
-        <p className="text-muted-foreground text-sm mt-1">Monitoring dan statistik website</p>
+        <h1 className="text-2xl font-bold">{t(lang, 'dashboard')}</h1>
+        <p className="text-muted-foreground text-sm mt-1">{t(lang, 'adminDashboardDesc')}</p>
       </div>
 
-      {/* Status Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-primary/10"><Users className="w-5 h-5 text-primary" /></div>
-              <div><p className="text-2xl font-bold">{totalUsers}</p><p className="text-xs text-muted-foreground">Pengguna</p></div>
+              <div>
+                <p className="text-2xl font-bold">{totalUsers}</p>
+                <p className="text-xs text-muted-foreground">{t(lang, 'users')}</p>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -109,7 +107,10 @@ export default function AdminDashboard() {
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-primary/10"><Server className="w-5 h-5 text-primary" /></div>
-              <div><p className="text-2xl font-bold">{globalSenderCount}</p><p className="text-xs text-muted-foreground">Global Sender</p></div>
+              <div>
+                <p className="text-2xl font-bold">{globalSenderCount}</p>
+                <p className="text-xs text-muted-foreground">{t(lang, 'senderGlobal')}</p>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -117,24 +118,33 @@ export default function AdminDashboard() {
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-primary/10"><Mail className="w-5 h-5 text-primary" /></div>
-              <div><p className="text-2xl font-bold">{logs.length}</p><p className="text-xs text-muted-foreground">Total Kirim</p></div>
+              <div>
+                <p className="text-2xl font-bold">{logs.length}</p>
+                <p className="text-xs text-muted-foreground">{t(lang, 'totalEmails')}</p>
+              </div>
             </div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className={`p-2 rounded-lg ${status.bg}`}><StatusIcon className={`w-5 h-5 ${status.color}`} /></div>
-              <div><p className="text-sm font-bold">{status.label}</p><p className="text-xs text-muted-foreground">Status Website</p></div>
+              <div className={`p-2 rounded-lg ${st.bg}`}><StatusIcon className={`w-5 h-5 ${st.color}`} /></div>
+              <div>
+                <p className="text-sm font-bold">{t(lang, websiteMode)}</p>
+                <p className="text-xs text-muted-foreground">{t(lang, 'statusWebsite')}</p>
+              </div>
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {/* Charts */}
       <div className="grid lg:grid-cols-3 gap-4">
         <Card className="lg:col-span-2">
-          <CardHeader><CardTitle className="text-base flex items-center gap-2"><TrendingUp className="w-4 h-4" /> Statistik 7 Hari Terakhir</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <TrendingUp className="w-4 h-4" /> {t(lang, 'last7Days')}
+            </CardTitle>
+          </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={250}>
               <LineChart data={lineData}>
@@ -142,19 +152,21 @@ export default function AdminDashboard() {
                 <XAxis dataKey="name" tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} />
                 <YAxis tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} />
                 <Tooltip contentStyle={{ backgroundColor: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8 }} />
-                <Line type="monotone" dataKey="kirim" stroke="#8b5cf6" strokeWidth={2} dot={{ fill: '#8b5cf6' }} name="Email Terkirim" />
-                <Line type="monotone" dataKey="sesi" stroke="#a78bfa" strokeWidth={2} dot={{ fill: '#a78bfa' }} name="Sesi" />
+                <Line type="monotone" dataKey="emails" stroke="#8b5cf6" strokeWidth={2} dot={{ fill: '#8b5cf6' }} name={t(lang, 'emailsSent')} />
+                <Line type="monotone" dataKey="sessions" stroke="#a78bfa" strokeWidth={2} dot={{ fill: '#a78bfa' }} name={t(lang, 'sessions')} />
               </LineChart>
             </ResponsiveContainer>
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle className="text-base">Penggunaan Sender</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="text-base">{t(lang, 'senderUsage')}</CardTitle>
+          </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={250}>
               <PieChart>
                 <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} innerRadius={40} label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
-                  {pieData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                  {pieData.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
                 </Pie>
                 <Tooltip contentStyle={{ backgroundColor: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8 }} />
               </PieChart>

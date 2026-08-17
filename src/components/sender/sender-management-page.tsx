@@ -1,27 +1,30 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
-  Server, Plus, Trash2, TestTube, Pencil, Upload,
+  Server, Plus, Trash2, TestTube, Pencil,
   CheckCircle2, XCircle, Loader2, ShieldCheck
 } from 'lucide-react';
-import { ref, onValue, push, set, remove, get } from 'firebase/database';
+import { ref, onValue, push, set, remove } from 'firebase/database';
 import { db } from '@/lib/firebase';
-import { useAppStore, type SenderAccount } from '@/lib/store';
+import { useAppStore, t, type Language, type SenderAccount } from '@/lib/store';
 import { toast } from 'sonner';
 
 export default function SenderManagementPage() {
   const { user } = useAppStore();
+  const lang: Language = user?.language || 'id';
+
   const [senders, setSenders] = useState<SenderAccount[]>([]);
   const [showAdd, setShowAdd] = useState(false);
-  const [addMode, setAddMode] = useState<'manual' | 'mass'>('manual');
+  const [addTab, setAddTab] = useState<'manual' | 'mass'>('manual');
   const [manualEmail, setManualEmail] = useState('');
   const [manualCode, setManualCode] = useState('');
   const [massText, setMassText] = useState(() => {
@@ -33,9 +36,11 @@ export default function SenderManagementPage() {
   const [editEmail, setEditEmail] = useState('');
   const [editCode, setEditCode] = useState('');
 
-  // Load draft
+  // Save draft to localStorage on change
   useEffect(() => {
-    if (massText) localStorage.setItem('senderDraft', massText);
+    if (massText) {
+      localStorage.setItem('senderDraft', massText);
+    }
   }, [massText]);
 
   // Fetch senders
@@ -64,7 +69,7 @@ export default function SenderManagementPage() {
     return () => unsub();
   }, [user]);
 
-  const testSingle = async (email: string, appCode: string, id: string) => {
+  const testSingle = useCallback(async (email: string, appCode: string, id: string) => {
     setTesting(id);
     try {
       const res = await fetch('/api/test-sender', {
@@ -73,37 +78,38 @@ export default function SenderManagementPage() {
         body: JSON.stringify({ email, appCode }),
       });
       const data = await res.json();
-      // Update status
       await set(ref(db, `senders/${user?.username}/${id}/status`), data.success ? 'active' : 'error');
-      toast[data.success ? 'success' : 'error'](data.success ? `${email} - Koneksi berhasil!` : `${email} - Gagal: ${data.error}`);
+      toast[data.success ? 'success' : 'error'](
+        `${email} - ${data.success ? t(lang, 'connectionOk') : `${data.error}`}`
+      );
     } catch {
-      toast.error('Gagal test koneksi');
+      toast.error(t(lang, 'testFailed'));
     }
     setTesting(null);
-  };
+  }, [user, lang]);
 
-  const testAll = async () => {
+  const testAll = useCallback(async () => {
     setTesting('all');
     for (const s of senders) {
       await testSingle(s.email, s.appCode, s.id);
     }
     setTesting(null);
-  };
+  }, [senders, testSingle]);
 
-  const deleteSingle = async (id: string) => {
+  const deleteSingle = useCallback(async (id: string) => {
     await remove(ref(db, `senders/${user?.username}/${id}`));
-    toast.success('Akun dihapus');
-  };
+    toast.success(t(lang, 'accountDeleted'));
+  }, [user, lang]);
 
-  const deleteAll = async () => {
+  const deleteAll = useCallback(async () => {
     await remove(ref(db, `senders/${user?.username}`));
     setSenders([]);
-    toast.success('Semua akun dihapus');
-  };
+    toast.success(t(lang, 'allDeleted'));
+  }, [user, lang]);
 
-  const addManual = async () => {
+  const addManual = useCallback(async () => {
     if (!manualEmail.trim() || !manualCode.trim()) {
-      toast.error('Email dan App Code harus diisi');
+      toast.error(t(lang, 'fieldsRequired'));
       return;
     }
     const newRef = push(ref(db, `senders/${user?.username}`));
@@ -116,13 +122,13 @@ export default function SenderManagementPage() {
     setManualEmail('');
     setManualCode('');
     setShowAdd(false);
-    toast.success('Akun ditambahkan');
-  };
+    toast.success(t(lang, 'accountAdded'));
+  }, [manualEmail, manualCode, user, lang]);
 
-  const addMass = async () => {
+  const addMass = useCallback(async () => {
     const lines = massText.trim().split('\n').filter(l => l.includes(':'));
     if (lines.length === 0) {
-      toast.error('Format tidak valid. Gunakan: email:appcode');
+      toast.error(t(lang, 'invalidFormat'));
       return;
     }
     for (const line of lines) {
@@ -136,8 +142,8 @@ export default function SenderManagementPage() {
     setMassText('');
     localStorage.removeItem('senderDraft');
     setShowAdd(false);
-    toast.success(`${lines.length} akun ditambahkan`);
-  };
+    toast.success(`${lines.length} ${t(lang, 'accountAdded').toLowerCase()}`);
+  }, [massText, user, lang]);
 
   const startEdit = (s: SenderAccount) => {
     setEditId(s.id);
@@ -145,7 +151,7 @@ export default function SenderManagementPage() {
     setEditCode(s.appCode);
   };
 
-  const saveEdit = async () => {
+  const saveEdit = useCallback(async () => {
     if (!editId || !user) return;
     await set(ref(db, `senders/${user.username}/${editId}`), {
       email: editEmail.trim(),
@@ -154,26 +160,35 @@ export default function SenderManagementPage() {
       addedAt: Date.now(),
     });
     setEditId(null);
-    toast.success('Akun diperbarui');
-  };
+    toast.success(t(lang, 'accountUpdated'));
+  }, [editId, editEmail, editCode, user, lang]);
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-2">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><Server className="w-6 h-6 text-primary" /> Kelola Sender</h1>
-          <p className="text-muted-foreground text-sm mt-1">Kelola akun pengirim email Anda</p>
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <Server className="w-6 h-6 text-primary" />
+            {t(lang, 'senderManagement')}
+          </h1>
+          <p className="text-muted-foreground text-sm mt-1">{t(lang, 'senderMgmtDesc')}</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={testAll} disabled={testing === 'all' || senders.length === 0}>
-            {testing === 'all' ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <ShieldCheck className="w-4 h-4 mr-1" />}
-            Tes Semua
+            {testing === 'all'
+              ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+              : <ShieldCheck className="w-4 h-4 mr-1.5" />
+            }
+            {t(lang, 'testAll')}
           </Button>
           <Button variant="destructive" size="sm" onClick={deleteAll} disabled={senders.length === 0}>
-            <Trash2 className="w-4 h-4 mr-1" /> Hapus Semua
+            <Trash2 className="w-4 h-4 mr-1.5" />
+            {t(lang, 'deleteAll')}
           </Button>
           <Button size="sm" onClick={() => setShowAdd(true)}>
-            <Plus className="w-4 h-4 mr-1" /> Tambah Akun
+            <Plus className="w-4 h-4 mr-1.5" />
+            {t(lang, 'addAccount')}
           </Button>
         </div>
       </div>
@@ -182,40 +197,78 @@ export default function SenderManagementPage() {
       <Card>
         <CardContent className="p-4">
           {senders.length === 0 ? (
-            <p className="text-center text-sm text-muted-foreground py-8">Belum ada akun sender. Tambahkan akun baru.</p>
+            <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+              <Server className="w-10 h-10 mb-3 opacity-30" />
+              <p className="text-sm">{t(lang, 'noSenderDesc')}</p>
+            </div>
           ) : (
             <div className="space-y-2 max-h-96 overflow-y-auto custom-scrollbar">
               {senders.map((s) => (
-                <div key={s.id} className="flex items-center gap-2 p-3 rounded-lg bg-secondary/50 border border-border">
+                <div
+                  key={s.id}
+                  className="flex items-center gap-3 p-3 rounded-lg bg-secondary/30 border border-border hover:bg-secondary/50 transition-colors"
+                >
                   <div className="flex-1 min-w-0">
                     {editId === s.id ? (
                       <div className="flex gap-2">
-                        <Input value={editEmail} onChange={e => setEditEmail(e.target.value)} className="text-xs" placeholder="email" />
-                        <Input value={editCode} onChange={e => setEditCode(e.target.value)} className="text-xs" placeholder="appcode" />
+                        <Input
+                          value={editEmail}
+                          onChange={e => setEditEmail(e.target.value)}
+                          className="text-xs"
+                          placeholder={t(lang, 'email')}
+                        />
+                        <Input
+                          value={editCode}
+                          onChange={e => setEditCode(e.target.value)}
+                          className="text-xs"
+                          placeholder={t(lang, 'appCode')}
+                        />
                       </div>
                     ) : (
-                      <>
+                      <div className="space-y-0.5">
                         <p className="text-sm font-mono truncate">{s.email}</p>
-                        <p className="text-xs text-muted-foreground font-mono">{s.appCode.substring(0, 6)}****</p>
-                      </>
+                        <p className="text-xs text-muted-foreground font-mono">
+                          {s.appCode.substring(0, 6)}****
+                        </p>
+                      </div>
                     )}
                   </div>
-                  <Badge variant={s.status === 'active' ? 'default' : 'destructive'} className="shrink-0">
-                    {s.status === 'active' ? 'Aktif' : 'Error'}
+                  <Badge
+                    variant={s.status === 'active' ? 'default' : 'destructive'}
+                    className="shrink-0 text-xs"
+                  >
+                    {s.status === 'active' ? t(lang, 'active') : t(lang, 'errorStatus')}
                   </Badge>
                   <div className="flex gap-1 shrink-0">
                     {editId === s.id ? (
                       <>
-                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={saveEdit}><CheckCircle2 className="w-4 h-4 text-green-500" /></Button>
-                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEditId(null)}><XCircle className="w-4 h-4 text-destructive" /></Button>
+                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={saveEdit}>
+                          <CheckCircle2 className="w-4 h-4 text-green-500" />
+                        </Button>
+                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEditId(null)}>
+                          <XCircle className="w-4 h-4 text-destructive" />
+                        </Button>
                       </>
                     ) : (
                       <>
-                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => testSingle(s.email, s.appCode, s.id)} disabled={!!testing}>
-                          {testing === s.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <TestTube className="w-4 h-4" />}
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          onClick={() => testSingle(s.email, s.appCode, s.id)}
+                          disabled={!!testing}
+                        >
+                          {testing === s.id
+                            ? <Loader2 className="w-4 h-4 animate-spin" />
+                            : <TestTube className="w-4 h-4" />
+                          }
                         </Button>
-                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => startEdit(s)}><Pencil className="w-4 h-4" /></Button>
-                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => deleteSingle(s.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => startEdit(s)}>
+                          <Pencil className="w-4 h-4" />
+                        </Button>
+                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => deleteSingle(s.id)}>
+                          <Trash2 className="w-4 h-4 text-destructive" />
+                        </Button>
                       </>
                     )}
                   </div>
@@ -227,42 +280,54 @@ export default function SenderManagementPage() {
       </Card>
 
       {/* Add Dialog */}
-      <Dialog open={showAdd} onOpenChange={(o) => { setShowAdd(o); if (!o) { setMassText(localStorage.getItem('senderDraft') || ''); } }}>
+      <Dialog open={showAdd} onOpenChange={(open) => { setShowAdd(open); if (!open) { setMassText(localStorage.getItem('senderDraft') || ''); } }}>
         <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Tambah Akun Sender</DialogTitle></DialogHeader>
-          <div className="flex gap-2 mb-4">
-            <Button variant={addMode === 'manual' ? 'default' : 'outline'} size="sm" onClick={() => setAddMode('manual')} className="flex-1">Manual</Button>
-            <Button variant={addMode === 'mass' ? 'default' : 'outline'} size="sm" onClick={() => setAddMode('mass')} className="flex-1">Massal</Button>
-          </div>
-
-          {addMode === 'manual' ? (
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <Label>Email</Label>
-                <Input value={manualEmail} onChange={e => setManualEmail(e.target.value)} placeholder="email@gmail.com" />
+          <DialogHeader>
+            <DialogTitle>{t(lang, 'addSenderTitle')}</DialogTitle>
+            <DialogDescription className="sr-only">{t(lang, 'addSenderTitle')}</DialogDescription>
+          </DialogHeader>
+          <Tabs defaultValue="manual" onValueChange={(v) => setAddTab(v as 'manual' | 'mass')} className="w-full">
+            <TabsList className="w-full mb-4">
+              <TabsTrigger value="manual" className="flex-1">{t(lang, 'manual')}</TabsTrigger>
+              <TabsTrigger value="mass" className="flex-1">{t(lang, 'mass')}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="manual" className="space-y-3">
+              <div className="space-y-1.5">
+                <Label>{t(lang, 'email')}</Label>
+                <Input
+                  value={manualEmail}
+                  onChange={e => setManualEmail(e.target.value)}
+                  placeholder={t(lang, 'enterEmail')}
+                />
               </div>
-              <div className="space-y-1">
-                <Label>App Code</Label>
-                <Input value={manualCode} onChange={e => setManualCode(e.target.value)} placeholder="app kode" />
+              <div className="space-y-1.5">
+                <Label>{t(lang, 'appCode')}</Label>
+                <Input
+                  value={manualCode}
+                  onChange={e => setManualCode(e.target.value)}
+                  placeholder={t(lang, 'appCode')}
+                />
               </div>
-            </div>
-          ) : (
-            <div className="space-y-1">
-              <Label>Format: email@gmail.com:appcode (satu per baris)</Label>
+            </TabsContent>
+            <TabsContent value="mass" className="space-y-1.5">
+              <Label>{t(lang, 'format')}</Label>
               <Textarea
-                value={massText} onChange={e => setMassText(e.target.value)}
+                value={massText}
+                onChange={e => setMassText(e.target.value)}
                 placeholder={`email1@gmail.com:code1\nemail2@gmail.com:code2`}
                 rows={8}
                 className="font-mono text-sm"
               />
-              <p className="text-xs text-muted-foreground">Draft disimpan otomatis di browser</p>
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowAdd(false)}>Batal</Button>
-            <Button onClick={addMode === 'manual' ? addManual : addMass}>
-              <Plus className="w-4 h-4 mr-1" /> {addMode === 'manual' ? 'Tambah' : 'Tambah Massal'}
+              <p className="text-xs text-muted-foreground">{t(lang, 'draftAutoSaved')}</p>
+            </TabsContent>
+          </Tabs>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setShowAdd(false)}>
+              {t(lang, 'cancel')}
+            </Button>
+            <Button onClick={addTab === 'manual' ? addManual : addMass}>
+              <Plus className="w-4 h-4 mr-1.5" />
+              {addTab === 'manual' ? t(lang, 'save') : t(lang, 'addMass')}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,21 +1,23 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Mail, Lock, LogIn, Bot, ArrowRight, UserPlus, CheckCircle2 } from 'lucide-react';
-import { ref, get } from 'firebase/database';
+import { Mail, Lock, LogIn, Bot, ArrowRight, UserPlus, CheckCircle2, Sun, Moon, User, AlertTriangle } from 'lucide-react';
+import { ref, get, onValue } from 'firebase/database';
 import { db } from '@/lib/firebase';
-import { useAppStore, type UserData } from '@/lib/store';
+import { useAppStore, t, SITE_NAME, type UserData, type WebsiteMode } from '@/lib/store';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { MaintenanceScreen, DownScreen } from '@/components/shared/special-screens';
 
 type AuthTab = 'login' | 'register';
 
 export default function LoginPage() {
   const [activeTab, setActiveTab] = useState<AuthTab>('login');
+  const [websiteMode, setWebsiteMode] = useState<WebsiteMode>('normal');
 
   // Login state
   const [username, setUsername] = useState('');
@@ -25,6 +27,9 @@ export default function LoginPage() {
   const { setUser } = useAppStore();
   const { theme, setTheme } = useTheme();
 
+  // Language
+  const lang = useAppStore((s) => 'id' as const);
+
   // Register state
   const [regUsername, setRegUsername] = useState('');
   const [regPassword, setRegPassword] = useState('');
@@ -33,9 +38,20 @@ export default function LoginPage() {
   const [regError, setRegError] = useState('');
   const [regSuccess, setRegSuccess] = useState(false);
 
+  // Listen to website mode
+  useEffect(() => {
+    const unsub = onValue(ref(db, 'websiteStatus/mode'), (snap) => {
+      setWebsiteMode((snap.val() as WebsiteMode) || 'normal');
+    });
+    return () => unsub();
+  }, []);
+
+  if (websiteMode === 'maintenance') return <MaintenanceScreen />;
+  if (websiteMode === 'down') return <DownScreen />;
+
   const handleLogin = async () => {
     if (!username.trim() || !password.trim()) {
-      setError('Username dan password harus diisi');
+      setError(t(lang, 'enterUsername') + ' & ' + t(lang, 'enterPassword'));
       return;
     }
     setLoading(true);
@@ -48,8 +64,19 @@ export default function LoginPage() {
         return;
       }
       const data = snap.val() as UserData;
+      if (data.banned) {
+        setUser(data);
+        setLoading(false);
+        return;
+      }
       if (data.password !== password) {
         setError('Password salah!');
+        setLoading(false);
+        return;
+      }
+      if (data.twoFactorEnabled && data.twoFactorCode) {
+        useAppStore.getState().setPendingUser(data);
+        useAppStore.getState().setAppView('two-factor');
         setLoading(false);
         return;
       }
@@ -65,7 +92,7 @@ export default function LoginPage() {
     setRegSuccess(false);
 
     if (!regUsername.trim() || !regPassword.trim()) {
-      setRegError('Username dan password harus diisi');
+      setRegError(t(lang, 'enterUsername') + ' & ' + t(lang, 'enterPassword'));
       return;
     }
     if (regUsername.trim().length < 3) {
@@ -96,10 +123,8 @@ export default function LoginPage() {
       if (data.success) {
         setRegSuccess(true);
         toast.success('Akun berhasil dibuat! Silakan login.');
-        // Auto-fill login
         setUsername(regUsername.trim().toLowerCase());
         setPassword(regPassword);
-        // Switch to login after brief delay
         setTimeout(() => {
           setActiveTab('login');
           setRegUsername('');
@@ -117,7 +142,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 relative">
+    <div className="min-h-screen flex items-center justify-center p-4 relative font-sans">
       {/* Decorative gradient orbs */}
       <div className="absolute top-1/4 left-1/4 w-72 h-72 bg-purple-600/20 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-violet-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -128,10 +153,12 @@ export default function LoginPage() {
             <Mail className="w-8 h-8 text-primary" />
           </div>
           <CardTitle className="text-2xl font-bold bg-gradient-to-r from-purple-500 to-violet-400 bg-clip-text text-transparent">
-            Mail Reporter
+            {SITE_NAME}
           </CardTitle>
           <CardDescription className="text-muted-foreground">
-            {activeTab === 'login' ? 'Masuk ke akun Anda' : 'Buat akun baru'}
+            {activeTab === 'login'
+              ? t(lang, 'login')
+              : t(lang, 'register')}
           </CardDescription>
 
           {/* Tab Switcher */}
@@ -145,7 +172,9 @@ export default function LoginPage() {
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
-              <span className="flex items-center justify-center gap-1.5"><LogIn className="w-3.5 h-3.5" /> Masuk</span>
+              <span className="flex items-center justify-center gap-1.5">
+                <LogIn className="w-3.5 h-3.5" /> {t(lang, 'login')}
+              </span>
             </button>
             <button
               onClick={() => { setActiveTab('register'); setRegError(''); setRegSuccess(false); }}
@@ -156,7 +185,9 @@ export default function LoginPage() {
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
-              <span className="flex items-center justify-center gap-1.5"><UserPlus className="w-3.5 h-3.5" /> Daftar</span>
+              <span className="flex items-center justify-center gap-1.5">
+                <UserPlus className="w-3.5 h-3.5" /> {t(lang, 'register')}
+              </span>
             </button>
           </div>
         </CardHeader>
@@ -166,11 +197,11 @@ export default function LoginPage() {
           {activeTab === 'login' && (
             <>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Username</label>
+                <label className="text-sm font-medium">{t(lang, 'username')}</label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input
-                    placeholder="Masukkan username"
+                    placeholder={t(lang, 'enterUsername')}
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     className="pl-10"
@@ -179,12 +210,12 @@ export default function LoginPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Password</label>
+                <label className="text-sm font-medium">{t(lang, 'password')}</label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input
                     type="password"
-                    placeholder="Masukkan password"
+                    placeholder={t(lang, 'enterPassword')}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="pl-10"
@@ -201,15 +232,20 @@ export default function LoginPage() {
                 disabled={loading}
               >
                 {loading ? (
-                  <span className="flex items-center gap-2"><span className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" /> Masuk...</span>
+                  <span className="flex items-center gap-2">
+                    <span className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
+                    {t(lang, 'login')}...
+                  </span>
                 ) : (
-                  <span className="flex items-center gap-2"><LogIn className="w-4 h-4" /> Masuk</span>
+                  <span className="flex items-center gap-2">
+                    <LogIn className="w-4 h-4" /> {t(lang, 'login')}
+                  </span>
                 )}
               </Button>
 
               <div className="relative my-2">
                 <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-border" /></div>
-                <div className="relative flex justify-center text-xs"><span className="bg-card px-2 text-muted-foreground">atau buat akun baru</span></div>
+                <div className="relative flex justify-center text-xs"><span className="bg-card px-2 text-muted-foreground">atau</span></div>
               </div>
 
               <Card className="border-dashed border-purple-500/40 bg-primary/5">
@@ -239,9 +275,9 @@ export default function LoginPage() {
           {activeTab === 'register' && (
             <>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Username</label>
+                <label className="text-sm font-medium">{t(lang, 'username')}</label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input
                     placeholder="Minimal 3 karakter (huruf kecil, angka, _)"
                     value={regUsername}
@@ -253,7 +289,7 @@ export default function LoginPage() {
                 <p className="text-[11px] text-muted-foreground">Hanya huruf kecil, angka, dan underscore. Contoh: john_doe123</p>
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Password</label>
+                <label className="text-sm font-medium">{t(lang, 'password')}</label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input
@@ -267,12 +303,12 @@ export default function LoginPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Konfirmasi Password</label>
+                <label className="text-sm font-medium">{t(lang, 'confirmPassword')}</label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input
                     type="password"
-                    placeholder="Ulangi password"
+                    placeholder={t(lang, 'confirmPassword')}
                     value={regConfirm}
                     onChange={(e) => setRegConfirm(e.target.value)}
                     className="pl-10"
@@ -298,26 +334,35 @@ export default function LoginPage() {
                 disabled={regLoading || regSuccess}
               >
                 {regLoading ? (
-                  <span className="flex items-center gap-2"><span className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" /> Mendaftar...</span>
+                  <span className="flex items-center gap-2">
+                    <span className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
+                    Mendaftar...
+                  </span>
                 ) : (
-                  <span className="flex items-center gap-2"><UserPlus className="w-4 h-4" /> Daftar</span>
+                  <span className="flex items-center gap-2">
+                    <UserPlus className="w-4 h-4" /> {t(lang, 'register')}
+                  </span>
                 )}
               </Button>
 
               <div className="p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/20">
-                <p className="text-xs text-yellow-500 text-center">
-                  ⚠️ Simpan baik-baik data login Anda. Kami tidak menyediakan fitur reset password langsung di website kecuali dari admin{' '}
-                  <a href="https://t.me/SamuVloezz" target="_blank" rel="noopener noreferrer" className="font-semibold hover:underline">@SamuVloezz</a>
-                </p>
+                <div className="flex items-start gap-2 text-xs text-yellow-500">
+                  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <p>
+                    Simpan baik-baik data login Anda. Kami tidak menyediakan fitur reset password langsung di website kecuali dari admin{' '}
+                    <a href="https://t.me/SamuVloezz" target="_blank" rel="noopener noreferrer" className="font-semibold hover:underline">@SamuVloezz</a>
+                  </p>
+                </div>
               </div>
             </>
           )}
 
           <button
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            className="w-full text-xs text-muted-foreground hover:text-foreground transition-colors py-1"
+            className="w-full flex items-center justify-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors py-1"
           >
-            {theme === 'dark' ? '☀️ Mode Terang' : '🌙 Mode Gelap'}
+            {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            {theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
           </button>
         </CardContent>
       </Card>

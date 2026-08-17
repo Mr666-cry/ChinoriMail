@@ -79,90 +79,137 @@
 }
 
 .dark {
-  --background: #0a0014;
+  --background: #09000f;
   --foreground: #e9e5f5;
-  --card: #150025;
+  --card: #110020;
   --card-foreground: #e9e5f5;
-  --popover: #150025;
+  --popover: #110020;
   --popover-foreground: #e9e5f5;
   --primary: #8b5cf6;
   --primary-foreground: #ffffff;
-  --secondary: #1e0038;
+  --secondary: #1a002e;
   --secondary-foreground: #e9e5f5;
-  --muted: #1e0038;
+  --muted: #1a002e;
   --muted-foreground: #9f8ec0;
-  --accent: #2d0052;
+  --accent: #22003f;
   --accent-foreground: #e9e5f5;
   --destructive: #ef4444;
-  --border: #2d0052;
-  --input: #2d0052;
+  --border: #22003f;
+  --input: #22003f;
   --ring: #8b5cf6;
   --chart-1: #8b5cf6;
   --chart-2: #a78bfa;
   --chart-3: #c4b5fd;
   --chart-4: #7c3aed;
   --chart-5: #6d28d9;
-  --sidebar: #0d0019;
+  --sidebar: #0c0018;
   --sidebar-foreground: #e9e5f5;
   --sidebar-primary: #8b5cf6;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #1e0038;
+  --sidebar-accent: #1a002e;
   --sidebar-accent-foreground: #e9e5f5;
-  --sidebar-border: #2d0052;
+  --sidebar-border: #22003f;
   --sidebar-ring: #8b5cf6;
 }
 
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
-  body {
-    @apply bg-background text-foreground;
-  }
+  * { @apply border-border outline-ring/50; }
+  body { @apply bg-background text-foreground; }
 }
 
-/* Custom scrollbar */
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
+/* Role badges - gradient coffee-milk style, NO blink */
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
+.role-premium {
+  background: linear-gradient(135deg, #c9a227, #e8d5a3, #a68523);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  border: 1px solid rgba(201,162,39,0.3);
+  color: #c9a227;
 }
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: var(--primary);
-  border-radius: 3px;
+.role-staff {
+  background: linear-gradient(135deg, #3b82f6, #93c5fd, #2563eb);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  border: 1px solid rgba(59,130,246,0.3);
+  color: #3b82f6;
 }
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--primary);
-  opacity: 0.8;
+.role-moderator {
+  background: linear-gradient(135deg, #059669, #6ee7b7, #047857);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  border: 1px solid rgba(5,150,105,0.3);
+  color: #059669;
+}
+.role-admin {
+  background: linear-gradient(135deg, #d97706, #fde68a, #b45309);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  border: 1px solid rgba(217,119,6,0.3);
+  color: #d97706;
+}
+.role-high_management {
+  background: linear-gradient(135deg, #7c3aed, #c4b5fd, #6d28d9);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  border: 1px solid rgba(124,58,237,0.3);
+  color: #7c3aed;
+}
+.role-developer {
+  background: linear-gradient(135deg, #9333ea, #f43f5e, #a855f7, #fb7185);
+  background-size: 300% 300%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  border: 1px solid rgba(168,85,247,0.4);
+  color: #c084fc;
+  animation: dev-flow 4s ease infinite;
+}
+@keyframes dev-flow {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
 }
 
-/* Developer title animation */
-@keyframes developer-glow {
-  0%, 100% { text-shadow: 0 0 10px #a855f7, 0 0 20px #7c3aed, 0 0 30px #dc2626; color: #c084fc; }
-  25% { text-shadow: 0 0 10px #dc2626, 0 0 20px #a855f7, 0 0 30px #7c3aed; color: #f87171; }
-  50% { text-shadow: 0 0 15px #7c3aed, 0 0 25px #dc2626, 0 0 35px #a855f7; color: #a78bfa; }
-  75% { text-shadow: 0 0 10px #dc2626, 0 0 20px #ef4444, 0 0 30px #a855f7; color: #fca5a5; }
-}
-.developer-title {
-  animation: developer-glow 2s ease-in-out infinite;
- font-weight: 700;
-}
+/* Scrollbar */
+.custom-scrollbar::-webkit-scrollbar { width: 4px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: var(--primary); border-radius: 2px; opacity: 0.6; }
 
-/* Maintenance animation */
-@keyframes maintenance-bounce {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-10px); }
-}
-.maintenance-icon {
-  animation: maintenance-bounce 1.5s ease-in-out infinite;
-}
+/* Chat image */
+.chat-img-wrap { max-width: 200px; border-radius: 8px; overflow: hidden; cursor: pointer; }
+.chat-img-wrap img { width: 100%; height: auto; display: block; }
 
-/* Chat message animation */
-@keyframes slide-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.chat-message {
-  animation: slide-in 0.3s ease-out;
-}
+/* Bottom nav */
+.bottom-nav { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+
+/* Floating notif */
+.floating-notif-enter { animation: float-in 0.3s ease-out; }
+.floating-notif-exit { animation: float-out 0.3s ease-in forwards; }
+@keyframes float-in { from { opacity: 0; transform: translateY(-20px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes float-out { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(-20px) scale(0.95); } }
+
+/* Notification banner slide */
+.notif-banner-enter { animation: banner-slide 0.3s ease-out; }
+@keyframes banner-slide { from { opacity: 0; max-height: 0; } to { opacity: 1; max-height: 80px; } }
+
+/* Maintenance */
+.maintenance-icon { animation: mnt-bounce 1.5s ease-in-out infinite; }
+@keyframes mnt-bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+
+/* Chat message */
+.chat-msg { animation: msg-in 0.15s ease-out; }
+@keyframes msg-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }

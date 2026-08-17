@@ -1,0 +1,650 @@
+     1→'use client';
+     2→
+     3→import { useEffect, useState, useSyncExternalStore, lazy, Suspense, useCallback } from 'react';
+     4→import { usePathname } from 'next/navigation';
+     5→import { onValue, ref } from 'firebase/database';
+     6→import { db } from '@/lib/firebase';
+     7→import { useAppStore, t, SITE_NAME, type WebsiteMode, type MainTab, type AdminTab, type UserRole, type Language } from '@/lib/store';
+     8→import {
+     9→  Home, Mail, Server, User, LogOut, Shield, LayoutDashboard,
+    10→  Users, Globe, FileText, Settings, Menu, X, ChevronLeft,
+    11→  Store, Radio, Package, Bell, Headphones,
+    12→  Ban, ShieldCheck, Loader2, Send, Phone as PhoneIcon
+    13→} from 'lucide-react';
+    14→import { Button } from '@/components/ui/button';
+    15→import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+    16→import { ScrollArea } from '@/components/ui/scroll-area';
+    17→import { Input } from '@/components/ui/input';
+    18→import { Toaster } from 'sonner';
+    19→import { cn } from '@/lib/utils';
+    20→
+    21→// Lazy load page components for performance
+    22→const LoginPage = lazy(() => import('@/components/auth/login-page'));
+    23→const DashboardPage = lazy(() => import('@/components/dashboard/dashboard-page'));
+    24→const EmailReportPage = lazy(() => import('@/components/email/email-report-page'));
+    25→const SenderManagementPage = lazy(() => import('@/components/sender/sender-management-page'));
+    26→const AccountPage = lazy(() => import('@/components/account/account-page'));
+    27→const StorePage = lazy(() => import('@/components/store/store-page'));
+    28→const ChannelPage = lazy(() => import('@/components/channel/channel-page'));
+    29→const MyProductsPage = lazy(() => import('@/components/my-products/my-products-page'));
+    30→const NotificationPage = lazy(() => import('@/components/notification/notification-page'));
+    31→const SupportPage = lazy(() => import('@/components/support/support-page'));
+    32→
+    33→const AdminLogin = lazy(() => import('@/components/admin/admin-login'));
+    34→const AdminDashboard = lazy(() => import('@/components/admin/admin-dashboard'));
+    35→const AdminGlobalSenders = lazy(() => import('@/components/admin/admin-global-senders'));
+    36→const AdminUsers = lazy(() => import('@/components/admin/admin-users'));
+    37→const AdminEmails = lazy(() => import('@/components/admin/admin-emails'));
+    38→const AdminTemplates = lazy(() => import('@/components/admin/admin-templates'));
+    39→const AdminMode = lazy(() => import('@/components/admin/admin-mode'));
+    40→const AdminNotifications = lazy(() => import('@/components/admin/admin-notifications'));
+    41→const AdminStore = lazy(() => import('@/components/admin/admin-store'));
+    42→const AdminChannels = lazy(() => import('@/components/admin/admin-channels'));
+    43→const AdminSupport = lazy(() => import('@/components/admin/admin-support'));
+    44→
+    45→import { MaintenanceScreen, DownScreen } from '@/components/shared/special-screens';
+    46→
+    47→// ---------- RoleBadge ----------
+    48→export function RoleBadge({ role }: { role: UserRole }) {
+    49→  const config: Record<string, string> = {
+    50→    premium: 'role-badge role-premium',
+    51→    staff: 'role-badge role-staff',
+    52→    moderator: 'role-badge role-moderator',
+    53→    admin: 'role-badge role-admin',
+    54→    high_management: 'role-badge role-high_management',
+    55→    developer: 'role-badge role-developer',
+    56→  };
+    57→  const labels: Record<string, string> = {
+    58→    premium: 'PREMIUM',
+    59→    staff: 'STAFF',
+    60→    moderator: 'MODERATOR',
+    61→    admin: 'ADMIN',
+    62→    high_management: 'HIGH MGMT',
+    63→    developer: 'DEVELOPER',
+    64→  };
+    65→  const cls = config[role];
+    66→  if (!cls) return null;
+    67→  return <span className={cls}>{labels[role]}</span>;
+    68→}
+    69→
+    70→// ---------- Tab definitions ----------
+    71→export const mainTabs: { key: MainTab; labelKey: string; icon: typeof Home }[] = [
+    72→  { key: 'beranda', labelKey: 'dashboard', icon: Home },
+    73→  { key: 'email-report', labelKey: 'emailReport', icon: Mail },
+    74→  { key: 'kelola-sender', labelKey: 'senderManagement', icon: Server },
+    75→  { key: 'toko', labelKey: 'store', icon: Store },
+    76→  { key: 'channel', labelKey: 'channel', icon: Radio },
+    77→  { key: 'akun', labelKey: 'account', icon: User },
+    78→];
+    79→
+    80→export const adminTabs: { key: AdminTab; labelKey: string; icon: typeof Home }[] = [
+    81→  { key: 'dashboard', labelKey: 'dashboard', icon: LayoutDashboard },
+    82→  { key: 'global-senders', labelKey: 'senderGlobal', icon: Server },
+    83→  { key: 'users', labelKey: 'users', icon: Users },
+    84→  { key: 'emails', labelKey: 'emails', icon: Globe },
+    85→  { key: 'templates', labelKey: 'templates', icon: FileText },
+    86→  { key: 'mode', labelKey: 'websiteMode', icon: Settings },
+    87→  { key: 'notifications', labelKey: 'notifications', icon: Bell },
+    88→  { key: 'store', labelKey: 'store', icon: Store },
+    89→  { key: 'channels', labelKey: 'channel', icon: Radio },
+    90→  { key: 'support', labelKey: 'supportCs', icon: Headphones },
+    91→];
+    92→
+    93→// Bottom nav tabs (mobile only) - 5 items
+    94→const bottomNavItems: { key: MainTab; labelKey: string; icon: typeof Home }[] = [
+    95→  { key: 'beranda', labelKey: 'dashboard', icon: Home },
+    96→  { key: 'email-report', labelKey: 'emailReport', icon: Mail },
+    97→  { key: 'toko', labelKey: 'store', icon: Store },
+    98→  { key: 'channel', labelKey: 'channel', icon: Radio },
+    99→  { key: 'akun', labelKey: 'account', icon: User },
+   100→];
+   101→
+   102→// ---------- Spinner ----------
+   103→function Spinner() {
+   104→  return (
+   105→    <div className="flex items-center justify-center min-h-[40vh]">
+   106→      <Loader2 className="w-8 h-8 text-primary animate-spin" />
+   107→    </div>
+   108→  );
+   109→}
+   110→
+   111→// ---------- App Shell ----------
+   112→export default function AppShell() {
+   113→  const pathname = usePathname();
+   114→  const {
+   115→    appView, user, isAdminLoggedIn, mainTab, adminTab,
+   116→    setMainTab, setAdminTab, logout, adminLogout, setAppView, setWebsiteMode,
+   117→    pendingUser, setPendingUser, setUser,
+   118→    showFloatingNotif, floatingNotifMsg, floatingNotifType, floatingNotifAction, floatingNotifActionLabel,
+   119→    hideFloating,
+   120→  } = useAppStore();
+   121→  const [websiteMode, setLocalWebsiteMode] = useState<WebsiteMode>('normal');
+   122→  const [sidebarOpen, setSidebarOpen] = useState(false);
+   123→  const [notifCount, setNotifCount] = useState(0);
+   124→  const [twoFactorCode, setTwoFactorCode] = useState('');
+   125→  const [twoFactorError, setTwoFactorError] = useState('');
+   126→  const [twoFactorLoading, setTwoFactorLoading] = useState(false);
+   127→
+   128→  const mounted = useSyncExternalStore(
+   129→    () => () => {},
+   130→    () => true,
+   131→    () => false
+   132→  );
+   133→
+   134→  const lang: Language = user?.language || 'id';
+   135→
+   136→  // Check if admin URL -> force admin-login view
+   137→  useEffect(() => {
+   138→    if (pathname === '/admin' && !isAdminLoggedIn) {
+   139→      setAppView('admin-login');
+   140→    }
+   141→  }, [pathname, isAdminLoggedIn, setAppView]);
+   142→
+   143→  // Listen to website mode
+   144→  useEffect(() => {
+   145→    const unsub = onValue(ref(db, 'websiteStatus/mode'), (snap) => {
+   146→      const mode = (snap.val() as WebsiteMode) || 'normal';
+   147→      setLocalWebsiteMode(mode);
+   148→      setWebsiteMode(mode);
+   149→    });
+   150→    return () => unsub();
+   151→  }, [setWebsiteMode]);
+   152→
+   153→  // Listen to notification count
+   154→  useEffect(() => {
+   155→    if (!user || appView !== 'main') return;
+   156→    const unsub = onValue(ref(db, `notifications`), (snap) => {
+   157→      const data = snap.val();
+   158→      if (!data) { setNotifCount(0); return; }
+   159→      let count = 0;
+   160→      for (const key of Object.keys(data)) {
+   161→        const n = data[key];
+   162→        if (!n.read && (n.targetUsers === 'all' || (Array.isArray(n.targetUsers) && n.targetUsers.includes(user.username)))) {
+   163→          count++;
+   164→        }
+   165→      }
+   166→      setNotifCount(count);
+   167→    });
+   168→    return () => unsub();
+   169→  }, [user, appView]);
+   170→
+   171→  // Reset 2FA state when entering 2FA view (handled inline in handlers)
+   172→
+   173→  const handleTwoFactorVerify = useCallback(() => {
+   174→    if (!pendingUser) return;
+   175→    if (twoFactorCode.length !== 6) {
+   176→      setTwoFactorError('Kode harus 6 digit');
+   177→      return;
+   178→    }
+   179→    setTwoFactorLoading(true);
+   180→    if (twoFactorCode === pendingUser.twoFactorCode) {
+   181→      setUser(pendingUser);
+   182→      setPendingUser(null);
+   183→      setTwoFactorLoading(false);
+   184→    } else {
+   185→      setTwoFactorError('Kode verifikasi salah!');
+   186→      setTwoFactorLoading(false);
+   187→    }
+   188→  }, [pendingUser, twoFactorCode, setUser, setPendingUser]);
+   189→
+   190→  if (!mounted) {
+   191→    return (
+   192→      <div className="min-h-screen flex items-center justify-center bg-background font-sans">
+   193→        <Loader2 className="w-8 h-8 text-primary animate-spin" />
+   194→      </div>
+   195→    );
+   196→  }
+   197→
+   198→  // Website mode screens (only for non-admin views)
+   199→  if (appView !== 'admin-login' && appView !== 'admin' && websiteMode !== 'normal') {
+   200→    if (websiteMode === 'maintenance') return <MaintenanceScreen />;
+   201→    if (websiteMode === 'down') return <DownScreen />;
+   202→  }
+   203→
+   204→  // Login page
+   205→  if (appView === 'login') {
+   206→    return (
+   207→      <>
+   208→        <Suspense fallback={<Spinner />}><LoginPage /></Suspense>
+   209→        <Toaster richColors position="top-right" />
+   210→      </>
+   211→    );
+   212→  }
+   213→
+   214→  // Admin login
+   215→  if (appView === 'admin-login') {
+   216→    return (
+   217→      <>
+   218→        <Suspense fallback={<Spinner />}><AdminLogin /></Suspense>
+   219→        <Toaster richColors position="top-right" />
+   220→      </>
+   221→    );
+   222→  }
+   223→
+   224→  // Banned view
+   225→  if (appView === 'banned' && user) {
+   226→    return (
+   227→      <>
+   228→        <div className="min-h-screen flex items-center justify-center p-4 bg-background font-sans">
+   229→          <div className="absolute top-1/4 left-1/4 w-72 h-72 bg-red-600/10 rounded-full blur-3xl pointer-events-none" />
+   230→          <div className="max-w-md w-full text-center space-y-6 relative z-10">
+   231→            <div className="mx-auto w-20 h-20 rounded-full bg-destructive/10 flex items-center justify-center">
+   232→              <Ban className="w-10 h-10 text-destructive" />
+   233→            </div>
+   234→            <h1 className="text-2xl font-bold text-destructive">{t(lang, 'youAreBanned')}</h1>
+   235→            <div className="bg-card border border-border rounded-xl p-4 space-y-2 text-left">
+   236→              <div className="flex items-center gap-2 text-sm">
+   237→                <span className="text-muted-foreground font-medium">{t(lang, 'banReason')}:</span>
+   238→                <span className="text-destructive font-semibold">{user.banReason || '-'}</span>
+   239→              </div>
+   240→              <div className="flex items-center gap-2 text-sm">
+   241→                <span className="text-muted-foreground font-medium">{t(lang, 'bannedBy')}:</span>
+   242→                <span className="font-semibold">{user.bannedBy || '-'}</span>
+   243→              </div>
+   244→            </div>
+   245→            <Button variant="destructive" className="w-full" onClick={logout}>
+   246→              <LogOut className="w-4 h-4 mr-2" /> {t(lang, 'logout')}
+   247→            </Button>
+   248→          </div>
+   249→        </div>
+   250→        <Toaster richColors position="top-right" />
+   251→      </>
+   252→    );
+   253→  }
+   254→
+   255→  // Two-factor verification
+   256→  if (appView === 'two-factor') {
+   257→    return (
+   258→      <>
+   259→        <div className="min-h-screen flex items-center justify-center p-4 bg-background font-sans">
+   260→          <div className="absolute top-1/4 left-1/4 w-72 h-72 bg-purple-600/20 rounded-full blur-3xl pointer-events-none" />
+   261→          <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-violet-500/10 rounded-full blur-3xl pointer-events-none" />
+   262→          <div className="max-w-sm w-full relative z-10 space-y-6 text-center">
+   263→            <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center">
+   264→              <ShieldCheck className="w-8 h-8 text-primary" />
+   265→            </div>
+   266→            <h1 className="text-xl font-bold">{t(lang, 'twoFactorTitle')}</h1>
+   267→            <p className="text-sm text-muted-foreground">{t(lang, 'twoFactorDesc')}</p>
+   268→            <Input
+   269→              maxLength={6}
+   270→              placeholder="000000"
+   271→              value={twoFactorCode}
+   272→              onChange={(e) => {
+   273→                const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+   274→                setTwoFactorCode(val);
+   275→                setTwoFactorError('');
+   276→              }}
+   277→              onKeyDown={(e) => e.key === 'Enter' && handleTwoFactorVerify()}
+   278→              className="text-center text-2xl tracking-[0.5em] font-mono"
+   279→              autoFocus
+   280→            />
+   281→            {twoFactorError && (
+   282→              <p className="text-sm text-destructive bg-destructive/10 p-2 rounded-lg">{twoFactorError}</p>
+   283→            )}
+   284→            <Button className="w-full" onClick={handleTwoFactorVerify} disabled={twoFactorLoading || twoFactorCode.length !== 6}>
+   285→              {twoFactorLoading ? (
+   286→                <Loader2 className="w-4 h-4 animate-spin" />
+   287→              ) : (
+   288→                <ShieldCheck className="w-4 h-4 mr-2" />
+   289→              )}
+   290→              {t(lang, 'verify')}
+   291→            </Button>
+   292→            <p className="text-[11px] text-muted-foreground">{t(lang, 'twoFactorWarning')}</p>
+   293→            <button
+   294→              onClick={() => { setPendingUser(null); setAppView('login'); }}
+   295→              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+   296→            >
+   297→              {t(lang, 'cancel')}
+   298→            </button>
+   299→          </div>
+   300→        </div>
+   301→        <Toaster richColors position="top-right" />
+   302→      </>
+   303→    );
+   304→  }
+   305→
+   306→  // ---------- ADMIN PANEL ----------
+   307→  if (appView === 'admin' && isAdminLoggedIn) {
+   308→    const renderAdminContent = () => {
+   309→      switch (adminTab) {
+   310→        case 'dashboard': return <Suspense fallback={<Spinner />}><AdminDashboard /></Suspense>;
+   311→        case 'global-senders': return <Suspense fallback={<Spinner />}><AdminGlobalSenders /></Suspense>;
+   312→        case 'users': return <Suspense fallback={<Spinner />}><AdminUsers /></Suspense>;
+   313→        case 'emails': return <Suspense fallback={<Spinner />}><AdminEmails /></Suspense>;
+   314→        case 'templates': return <Suspense fallback={<Spinner />}><AdminTemplates /></Suspense>;
+   315→        case 'mode': return <Suspense fallback={<Spinner />}><AdminMode /></Suspense>;
+   316→        case 'notifications': return <Suspense fallback={<Spinner />}><AdminNotifications /></Suspense>;
+   317→        case 'store': return <Suspense fallback={<Spinner />}><AdminStore /></Suspense>;
+   318→        case 'channels': return <Suspense fallback={<Spinner />}><AdminChannels /></Suspense>;
+   319→        case 'support': return <Suspense fallback={<Spinner />}><AdminSupport /></Suspense>;
+   320→        default: return <Suspense fallback={<Spinner />}><AdminDashboard /></Suspense>;
+   321→      }
+   322→    };
+   323→
+   324→    const activeTab = adminTabs.find((at) => at.key === adminTab);
+   325→
+   326→    return (
+   327→      <>
+   328→        <div className="min-h-screen flex bg-background font-sans">
+   329→          {sidebarOpen && (
+   330→            <div className="fixed inset-0 z-40 bg-black/50 md:hidden" onClick={() => setSidebarOpen(false)} />
+   331→          )}
+   332→          <aside className={cn(
+   333→            'fixed top-0 left-0 z-50 h-full w-64 bg-sidebar border-r border-sidebar-border transition-transform duration-300 md:translate-x-0',
+   334→            sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+   335→          )}>
+   336→            {/* Logo + Name */}
+   337→            <div className="flex items-center gap-2.5 p-4 border-b border-sidebar-border">
+   338→              <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
+   339→                <Shield className="w-4.5 h-4.5 text-primary" />
+   340→              </div>
+   341→              <div className="flex-1 min-w-0">
+   342→                <p className="text-sm font-bold truncate">{SITE_NAME}</p>
+   343→                <p className="text-[10px] text-muted-foreground">{t('id', 'admin')}</p>
+   344→              </div>
+   345→              <Button variant="ghost" size="icon" className="h-8 w-8 md:hidden" onClick={() => setSidebarOpen(false)}>
+   346→                <X className="w-4 h-4" />
+   347→              </Button>
+   348→            </div>
+   349→            <ScrollArea className="flex-1 py-2">
+   350→              <nav className="space-y-1 px-2">
+   351→                {adminTabs.map((tab) => {
+   352→                  const Icon = tab.icon;
+   353→                  const isActive = adminTab === tab.key;
+   354→                  return (
+   355→                    <button
+   356→                      key={tab.key}
+   357→                      onClick={() => { setAdminTab(tab.key); setSidebarOpen(false); }}
+   358→                      className={cn(
+   359→                        'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
+   360→                        isActive ? 'bg-primary text-primary-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent'
+   361→                      )}
+   362→                    >
+   363→                      <Icon className="w-4 h-4" />
+   364→                      {t('id', tab.labelKey)}
+   365→                    </button>
+   366→                  );
+   367→                })}
+   368→              </nav>
+   369→            </ScrollArea>
+   370→            <div className="p-3 border-t border-sidebar-border space-y-2">
+   371→              <button onClick={() => { adminLogout(); setAppView('login'); }} className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors">
+   372→                <LogOut className="w-4 h-4" /> {t('id', 'logout')}
+   373→              </button>
+   374→              <button onClick={() => { adminLogout(); setAppView('login'); }} className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors">
+   375→                <ChevronLeft className="w-4 h-4" /> Ke Login User
+   376→              </button>
+   377→            </div>
+   378→          </aside>
+   379→          <div className="flex-1 md:ml-64 flex flex-col min-h-screen">
+   380→            <header className="sticky top-0 z-30 flex items-center gap-3 px-4 py-3 bg-background/80 backdrop-blur-sm border-b border-border">
+   381→              <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setSidebarOpen(true)}>
+   382→                <Menu className="w-5 h-5" />
+   383→              </Button>
+   384→              <h1 className="font-semibold text-sm">{activeTab ? t('id', activeTab.labelKey) : t('id', 'admin')}</h1>
+   385→            </header>
+   386→            <main className="flex-1 p-4 md:p-6">{renderAdminContent()}</main>
+   387→            <footer className="mt-auto border-t border-border p-4 text-center text-xs text-muted-foreground">
+   388→              {SITE_NAME} {t('id', 'admin')} &copy; {new Date().getFullYear()} · Developed by <a href="https://t.me/SamuVloezz" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">@SamuVloezz</a>
+   389→            </footer>
+   390→          </div>
+   391→        </div>
+   392→        <Toaster richColors position="top-right" />
+   393→      </>
+   394→    );
+   395→  }
+   396→
+   397→  // ---------- MAIN USER APP ----------
+   398→  if (appView === 'main' && user) {
+   399→    const renderContent = () => {
+   400→      switch (mainTab) {
+   401→        case 'beranda': return <Suspense fallback={<Spinner />}><DashboardPage /></Suspense>;
+   402→        case 'email-report': return <Suspense fallback={<Spinner />}><EmailReportPage /></Suspense>;
+   403→        case 'kelola-sender': return <Suspense fallback={<Spinner />}><SenderManagementPage /></Suspense>;
+   404→        case 'toko': return <Suspense fallback={<Spinner />}><StorePage /></Suspense>;
+   405→        case 'channel': return <Suspense fallback={<Spinner />}><ChannelPage /></Suspense>;
+   406→        case 'my-products': return <Suspense fallback={<Spinner />}><MyProductsPage /></Suspense>;
+   407→        case 'notifikasi': return <Suspense fallback={<Spinner />}><NotificationPage /></Suspense>;
+   408→        case 'support-cs': return <Suspense fallback={<Spinner />}><SupportPage /></Suspense>;
+   409→        case 'akun': return <Suspense fallback={<Spinner />}><AccountPage /></Suspense>;
+   410→        default: return <Suspense fallback={<Spinner />}><DashboardPage /></Suspense>;
+   411→      }
+   412→    };
+   413→
+   414→    const activeMainTab = mainTabs.find((tb) => tb.key === mainTab);
+   415→    const headerTitle = activeMainTab ? t(lang, activeMainTab.labelKey) : SITE_NAME;
+   416→
+   417→    return (
+   418→      <>
+   419→        <div className="min-h-screen flex bg-background font-sans">
+   420→          {/* Mobile overlay */}
+   421→          {sidebarOpen && (
+   422→            <div className="fixed inset-0 z-40 bg-black/50 md:hidden" onClick={() => setSidebarOpen(false)} />
+   423→          )}
+   424→
+   425→          {/* SIDEBAR (md+ only) */}
+   426→          <aside className={cn(
+   427→            'fixed top-0 left-0 z-50 h-full w-64 bg-sidebar border-r border-sidebar-border transition-transform duration-300 md:translate-x-0',
+   428→            sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+   429→          )}>
+   430→            {/* Logo + ChimoriMail name + User avatar */}
+   431→            <div className="flex items-center gap-2.5 p-4 border-b border-sidebar-border">
+   432→              <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
+   433→                <Mail className="w-4.5 h-4.5 text-primary" />
+   434→              </div>
+   435→              <div className="flex-1 min-w-0">
+   436→                <p className="text-sm font-bold truncate">{SITE_NAME}</p>
+   437→                <div className="flex items-center gap-1.5">
+   438→                  <p className="text-[10px] text-muted-foreground truncate">@{user.username}</p>
+   439→                  {user.role !== 'user' && <RoleBadge role={user.role} />}
+   440→                </div>
+   441→              </div>
+   442→              <Button variant="ghost" size="icon" className="h-8 w-8 md:hidden" onClick={() => setSidebarOpen(false)}>
+   443→                <X className="w-4 h-4" />
+   444→              </Button>
+   445→            </div>
+   446→
+   447→            <ScrollArea className="flex-1 py-2">
+   448→              {/* User info card */}
+   449→              <div className="px-3 pb-3 mb-1">
+   450→                <div className="flex items-center gap-3 p-3 rounded-xl bg-sidebar-accent/50">
+   451→                  <Avatar className="w-10 h-10">
+   452→                    {user.profilePic ? <AvatarImage src={user.profilePic} /> : null}
+   453→                    <AvatarFallback className="text-xs font-bold bg-primary text-primary-foreground">
+   454→                      {(user.displayName || user.username).substring(0, 2).toUpperCase()}
+   455→                    </AvatarFallback>
+   456→                  </Avatar>
+   457→                  <div className="flex-1 min-w-0">
+   458→                    <div className="flex items-center gap-1.5">
+   459→                      <p className="text-sm font-semibold truncate">{user.displayName || user.username}</p>
+   460→                      {user.role !== 'user' && <RoleBadge role={user.role} />}
+   461→                    </div>
+   462→                    <p className="text-[10px] text-muted-foreground">@{user.username}</p>
+   463→                  </div>
+   464→                </div>
+   465→              </div>
+   466→
+   467→              {/* Nav links */}
+   468→              <nav className="space-y-1 px-2">
+   469→                {mainTabs.map((tab) => {
+   470→                  const Icon = tab.icon;
+   471→                  const isActive = mainTab === tab.key;
+   472→                  return (
+   473→                    <button
+   474→                      key={tab.key}
+   475→                      onClick={() => { setMainTab(tab.key); setSidebarOpen(false); }}
+   476→                      className={cn(
+   477→                        'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
+   478→                        isActive ? 'bg-primary text-primary-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent'
+   479→                      )}
+   480→                    >
+   481→                      <Icon className="w-4 h-4" />
+   482→                      {t(lang, tab.labelKey)}
+   483→                    </button>
+   484→                  );
+   485→                })}
+   486→
+   487→                {/* Extra nav items not in main tabs but accessible from sidebar */}
+   488→                <div className="pt-2 mt-2 border-t border-sidebar-border">
+   489→                  <button
+   490→                    onClick={() => { setMainTab('my-products'); setSidebarOpen(false); }}
+   491→                    className={cn(
+   492→                      'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
+   493→                      mainTab === 'my-products' ? 'bg-primary text-primary-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent'
+   494→                    )}
+   495→                  >
+   496→                    <Package className="w-4 h-4" /> {t(lang, 'myProducts')}
+   497→                  </button>
+   498→                  <button
+   499→                    onClick={() => { setMainTab('notifikasi'); setSidebarOpen(false); }}
+   500→                    className={cn(
+   501→                      'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
+   502→                      mainTab === 'notifikasi' ? 'bg-primary text-primary-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent'
+   503→                    )}
+   504→                  >
+   505→                    <Bell className="w-4 h-4" /> {t(lang, 'notifications')}
+   506→                    {notifCount > 0 && (
+   507→                      <span className="ml-auto text-[10px] bg-destructive text-destructive-foreground rounded-full px-1.5 py-0.5 font-bold">
+   508→                        {notifCount > 99 ? '99+' : notifCount}
+   509→                      </span>
+   510→                    )}
+   511→                  </button>
+   512→                  <button
+   513→                    onClick={() => { setMainTab('support-cs'); setSidebarOpen(false); }}
+   514→                    className={cn(
+   515→                      'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
+   516→                      mainTab === 'support-cs' ? 'bg-primary text-primary-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent'
+   517→                    )}
+   518→                  >
+   519→                    <Headphones className="w-4 h-4" /> {t(lang, 'supportCs')}
+   520→                  </button>
+   521→                </div>
+   522→              </nav>
+   523→            </ScrollArea>
+   524→
+   525→            {/* Contact developer section */}
+   526→            <div className="p-3 border-t border-sidebar-border space-y-1">
+   527→              <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider px-2 mb-2">{t(lang, 'contactDev')}</p>
+   528→              <a
+   529→                href="https://wa.me/6285717364406"
+   530→                target="_blank"
+   531→                rel="noopener noreferrer"
+   532→                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
+   533→              >
+   534→                <PhoneIcon className="w-4 h-4 text-green-500" /> 6285717364406
+   535→              </a>
+   536→              <a
+   537→                href="https://t.me/SamuVloezz"
+   538→                target="_blank"
+   539→                rel="noopener noreferrer"
+   540→                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
+   541→              >
+   542→                <Send className="w-4 h-4 text-sky-500" /> @SamuVloezz
+   543→              </a>
+   544→              <button
+   545→                onClick={logout}
+   546→                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-destructive hover:bg-sidebar-accent transition-colors mt-2"
+   547→              >
+   548→                <LogOut className="w-4 h-4" /> {t(lang, 'logout')}
+   549→              </button>
+   550→            </div>
+   551→          </aside>
+   552→
+   553→          {/* Main content area */}
+   554→          <div className="flex-1 md:ml-64 flex flex-col min-h-screen">
+   555→            {/* Header with notification bell */}
+   556→            <header className="sticky top-0 z-30 flex items-center gap-3 px-4 py-3 bg-background/80 backdrop-blur-sm border-b border-border">
+   557→              <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setSidebarOpen(true)}>
+   558→                <Menu className="w-5 h-5" />
+   559→              </Button>
+   560→              <div className="flex items-center gap-2 flex-1">
+   561→                <Mail className="w-4 h-4 text-primary md:hidden" />
+   562→                <h1 className="font-semibold text-sm truncate">{headerTitle}</h1>
+   563→              </div>
+   564→              {/* Notification bell */}
+   565→              <button
+   566→                onClick={() => setMainTab('notifikasi')}
+   567→                className="relative p-2 rounded-lg hover:bg-secondary transition-colors"
+   568→                aria-label={t(lang, 'notifications')}
+   569→              >
+   570→                <Bell className="w-5 h-5 text-muted-foreground" />
+   571→                {notifCount > 0 && (
+   572→                  <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] flex items-center justify-center text-[10px] bg-destructive text-destructive-foreground rounded-full font-bold px-1">
+   573→                    {notifCount > 99 ? '99+' : notifCount}
+   574→                  </span>
+   575→                )}
+   576→              </button>
+   577→            </header>
+   578→
+   579→            {/* Floating notification */}
+   580→            {showFloatingNotif && (
+   581→              <div className={cn(
+   582→                'floating-notif-enter mx-4 mt-3 px-4 py-3 rounded-xl border flex items-center gap-3 z-20',
+   583→                floatingNotifType === 'error' ? 'bg-destructive/10 border-destructive/30 text-destructive' :
+   584→                floatingNotifType === 'success' ? 'bg-green-500/10 border-green-500/30 text-green-600 dark:text-green-400' :
+   585→                'bg-primary/10 border-primary/30 text-primary'
+   586→              )}>
+   587→                <p className="flex-1 text-sm font-medium truncate">{floatingNotifMsg}</p>
+   588→                {floatingNotifActionLabel && floatingNotifAction && (
+   589→                  <button
+   590→                    onClick={() => {
+   591→                      if (floatingNotifAction === 'goto-notif') setMainTab('notifikasi');
+   592→                      hideFloating();
+   593→                    }}
+   594→                    className="text-xs font-semibold underline shrink-0"
+   595→                  >
+   596→                    {floatingNotifActionLabel}
+   597→                  </button>
+   598→                )}
+   599→                <button onClick={hideFloating} className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 shrink-0">
+   600→                  <X className="w-3.5 h-3.5" />
+   601→                </button>
+   602→              </div>
+   603→            )}
+   604→
+   605→            {/* Page content - with bottom padding for mobile nav */}
+   606→            <main className="flex-1 p-4 md:p-6 pb-24 md:pb-6">{renderContent()}</main>
+   607→
+   608→            {/* Footer - md only (hidden on mobile where bottom nav is) */}
+   609→            <footer className="hidden md:block mt-auto border-t border-border p-4 text-center text-xs text-muted-foreground">
+   610→              {SITE_NAME} &copy; {new Date().getFullYear()} · Developed by <a href="https://t.me/SamuVloezz" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">@SamuVloezz</a>
+   611→            </footer>
+   612→          </div>
+   613→
+   614→          {/* BOTTOM NAV (mobile only) */}
+   615→          <nav className="bottom-nav fixed bottom-0 left-0 right-0 z-50 md:hidden bg-card/90 border-t border-border pb-safe">
+   616→            <div className="flex items-center justify-around h-14">
+   617→              {bottomNavItems.map((item) => {
+   618→                const Icon = item.icon;
+   619→                const isActive = mainTab === item.key;
+   620→                return (
+   621→                  <button
+   622→                    key={item.key}
+   623→                    onClick={() => setMainTab(item.key)}
+   624→                    className={cn(
+   625→                      'flex flex-col items-center justify-center gap-0.5 flex-1 h-full transition-colors',
+   626→                      isActive ? 'text-primary' : 'text-muted-foreground'
+   627→                    )}
+   628→                  >
+   629→                    <Icon className={cn('w-5 h-5', isActive && 'text-primary')} />
+   630→                    <span className="text-[10px] font-medium">{t(lang, item.labelKey)}</span>
+   631→                  </button>
+   632→                );
+   633→              })}
+   634→            </div>
+   635→          </nav>
+   636→        </div>
+   637→        <Toaster richColors position="top-right" />
+   638→      </>
+   639→    );
+   640→  }
+   641→
+   642→  // Fallback
+   643→  return (
+   644→    <>
+   645→      <Suspense fallback={<Spinner />}><LoginPage /></Suspense>
+   646→      <Toaster richColors position="top-right" />
+   647→    </>
+   648→  );
+   649→}
+   650→
